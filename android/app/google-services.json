@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "586068964293",
+    "project_id": "smart-tailoring-app-4aa22",
+    "storage_bucket": "smart-tailoring-app-4aa22.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:586068964293:android:904fd464f558a85161d1ac",
+        "android_client_info": {
+          "package_name": "com.example.smart_tailoring_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "586068964293-062jbt8vdeehuo5ono1h3h5aci9s59ji.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBet8FFpirBM1RurmKGnlogLg7KvGQc-G4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "586068964293-062jbt8vdeehuo5ono1h3h5aci9s59ji.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
