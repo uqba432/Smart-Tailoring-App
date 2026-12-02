@@ -1,89 +1,98 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
-import 'dart:math';
 
-// Data class for Fabric - UPDATED with modelPath
+// --------------------------------------------------
+// LUXURY THEME COLORS
+// --------------------------------------------------
+
+const Color _backgroundColor = Color(0xFF111827);
+const Color _cardColor = Color(0xFF1F2937);
+const Color _goldColor = Color(0xFFC6A56B);
+const Color _ivoryColor = Color(0xFFF5F1E8);
+
+// Beige fabric model cards
+const Color _beigeCardColor = Color(0xFFE9DDC9);
+const Color _beigeDarkColor = Color(0xFF3E3429);
+const Color _beigeMutedColor = Color(0xFF756653);
+
+// --------------------------------------------------
+// FABRIC MODEL
+// --------------------------------------------------
+
 class Fabric {
   final String name;
   final int price;
-  final List<String> fabricTypes; // Style-based types
+  final List<String> fabricTypes;
   final List<String> colors;
   final List<String> textures;
-  final String? modelPath; // Added: Path to the 3D model
+  final String? modelPath;
 
-  Fabric({
+  const Fabric({
     required this.name,
     required this.price,
     required this.fabricTypes,
     required this.colors,
     required this.textures,
-    this.modelPath, // Added to constructor
+    this.modelPath,
   });
 
   int get discountedPrice => (price * 0.8).round();
 }
 
-// Data class to hold Tailor's information (UID, Name, and Email)
-class TailorInfo {
-  final String
-  uid; // This should be the Firebase Authentication UID of the tailor
-  final String name; // Display name of the tailor
-  final String email; // Add tailor's email
+// --------------------------------------------------
+// TAILOR MODEL
+// --------------------------------------------------
 
-  TailorInfo({required this.uid, required this.name, required this.email});
+class TailorInfo {
+  final String uid;
+  final String name;
+  final String email;
+
+  const TailorInfo({
+    required this.uid,
+    required this.name,
+    required this.email,
+  });
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is TailorInfo &&
-          runtimeType == other.runtimeType &&
-          uid == other.uid;
+      identical(this, other) || other is TailorInfo && other.uid == uid;
 
   @override
   int get hashCode => uid.hashCode;
-
-  @override
-  String toString() {
-    return 'TailorInfo(uid: $uid, name: $name, email: $email)';
-  }
 }
+
+// --------------------------------------------------
+// FABRICS SCREEN
+// --------------------------------------------------
 
 class FabricsScreen extends StatefulWidget {
   const FabricsScreen({super.key});
 
   @override
-  _FabricsScreenState createState() => _FabricsScreenState();
+  State<FabricsScreen> createState() => _FabricsScreenState();
 }
 
 class _FabricsScreenState extends State<FabricsScreen> {
   static const String _tailorsCollection = 'tailors';
   static const String _ordersCollection = 'orders';
+
   static const String _tailorNameField = 'name';
   static const String _tailorUidField = 'uid';
-  static const String _tailorEmailField = 'email'; // New field for tailor email
+  static const String _tailorEmailField = 'email';
 
-  int? selectedFabricIndex;
-  TailorInfo? selectedTailorInfo;
-  bool isPreviewing = false; // Not directly used here, but kept for context
-  bool isSubmitting = false;
-
-  List<TailorInfo> tailorList = [];
-
-  String? selectedFabricType;
-  String? selectedColor;
-  String? selectedTexture;
-
-  // UPDATED: fabrics list with modelPath for each item
-  final List<Fabric> fabrics = [
+  final List<Fabric> fabrics = const [
     Fabric(
       name: 'MEN COAT',
       price: 5800,
       fabricTypes: ['Classic Formal', 'Vintage Style', 'Business Attire'],
       colors: ['Charcoal Grey', 'Navy Blue', 'Camel Brown'],
       textures: ['Plain Fabric', 'Arrow Design', 'Box Design'],
-      modelPath: 'assets/models/coat.glb',
+      modelPath: '/assets/assets/models/coat.glb',
     ),
     Fabric(
       name: 'FORMAL SHIRT',
@@ -91,7 +100,7 @@ class _FabricsScreenState extends State<FabricsScreen> {
       fabricTypes: ['Office Standard', 'Smart Casual', 'Evening Wear'],
       colors: ['Sky Blue', 'White', 'Light Pink'],
       textures: ['Solid', 'Fine lining', 'Oxford Cloth'],
-      modelPath: 'assets/models/shirt.glb',
+      modelPath: '/assets/assets/models/shirt.glb',
     ),
     Fabric(
       name: 'KURTA',
@@ -99,7 +108,7 @@ class _FabricsScreenState extends State<FabricsScreen> {
       fabricTypes: ['Pakistani Style', 'Casual', 'Festive Wear'],
       colors: ['Black', 'Maroon', 'Off-White'],
       textures: ['Plain', 'Printed', 'Chikan'],
-      modelPath: 'assets/models/kurta2.glb',
+      modelPath: '/assets/assets/models/kurta2.glb',
     ),
     Fabric(
       name: 'LADIES LONG SHIRT',
@@ -111,9 +120,11 @@ class _FabricsScreenState extends State<FabricsScreen> {
       ],
       colors: ['Sunshine Yellow', 'Olive Green', 'Royal Blue'],
       textures: ['Smooth', 'Crinkle', 'Floral Print'],
-      modelPath: 'assets/models/ladies2.glb',
+      modelPath: '/assets/assets/models/ladies2.glb',
     ),
   ];
+
+  final _formKey = GlobalKey<FormState>();
 
   final TextEditingController chestController = TextEditingController();
   final TextEditingController waistController = TextEditingController();
@@ -121,7 +132,6 @@ class _FabricsScreenState extends State<FabricsScreen> {
   final TextEditingController armController = TextEditingController();
   final TextEditingController addressController = TextEditingController();
   final TextEditingController phoneController = TextEditingController();
-  // NEW: Controller for estimated delivery date
   final TextEditingController estimatedDeliveryDateController =
       TextEditingController();
 
@@ -130,7 +140,18 @@ class _FabricsScreenState extends State<FabricsScreen> {
   String lengthUnit = 'in';
   String armUnit = 'in';
 
-  final List<String> units = ['in', 'cm'];
+  Fabric? selectedFabric;
+  String? selectedFabricType;
+  String? selectedColor;
+  String? selectedTexture;
+
+  TailorInfo? selectedTailorInfo;
+
+  List<TailorInfo> tailors = [];
+
+  bool isLoadingTailors = true;
+  bool tailorLoadingError = false;
+  bool isSubmitting = false;
 
   @override
   void initState() {
@@ -146,164 +167,157 @@ class _FabricsScreenState extends State<FabricsScreen> {
     armController.dispose();
     addressController.dispose();
     phoneController.dispose();
-    estimatedDeliveryDateController.dispose(); // Dispose the new controller
+    estimatedDeliveryDateController.dispose();
     super.dispose();
   }
 
-  void resetFabricSelections() {
-    setState(() {
-      selectedFabricType = null;
-      selectedColor = null;
-      selectedTexture = null;
-    });
-  }
+  // --------------------------------------------------
+  // FETCH TAILORS
+  // --------------------------------------------------
 
   Future<void> fetchTailors() async {
+    if (mounted) {
+      setState(() {
+        isLoadingTailors = true;
+        tailorLoadingError = false;
+      });
+    }
+
     try {
-      QuerySnapshot snapshot =
+      final snapshot =
           await FirebaseFirestore.instance.collection(_tailorsCollection).get();
 
-      final List<TailorInfo> fetchedTailors =
+      final List<TailorInfo> loadedTailors =
           snapshot.docs.map((doc) {
-            final data = doc.data() as Map<String, dynamic>?;
-            String tailorName =
-                data?[_tailorNameField] as String? ?? 'Unnamed Tailor';
-            String tailorUid = data?[_tailorUidField] as String? ?? doc.id;
-            String tailorEmail =
-                data?[_tailorEmailField] as String? ??
-                'No Email'; // Fetch tailor email
+            final data = doc.data();
 
-            if (data == null || data[_tailorUidField] == null) {
-              print(
-                "Warning: Tailor document ${doc.id} is missing '$_tailorUidField' field. Using document ID as UID.",
-              );
-            }
-            if (data == null || data[_tailorNameField] == null) {
-              print(
-                "Warning: Tailor document ${doc.id} is missing '$_tailorNameField' field. Using default name.",
-              );
-            }
-            if (data == null || data[_tailorEmailField] == null) {
-              print(
-                "Warning: Tailor document ${doc.id} is missing '$_tailorEmailField' field. Using default email.",
-              );
-            }
             return TailorInfo(
-              uid: tailorUid,
-              name: tailorName,
-              email: tailorEmail,
-            ); // Pass email to TailorInfo
+              uid: (data[_tailorUidField] ?? doc.id).toString(),
+              name: (data[_tailorNameField] ?? 'Unnamed Tailor').toString(),
+              email: (data[_tailorEmailField] ?? 'No Email').toString(),
+            );
           }).toList();
 
-      if (mounted) {
-        setState(() {
-          tailorList = fetchedTailors;
-        });
-      }
+      if (!mounted) return;
+
+      setState(() {
+        tailors = loadedTailors;
+        isLoadingTailors = false;
+        tailorLoadingError = false;
+      });
     } catch (e) {
-      print('Error fetching tailors: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load tailors. Please try again.')),
-        );
-      }
+      debugPrint('Tailor fetch error: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        isLoadingTailors = false;
+        tailorLoadingError = true;
+      });
     }
   }
 
+  // --------------------------------------------------
+  // ORDER ID
+  // --------------------------------------------------
+
   String generateOrderId() {
-    // Generate a random 4-digit number (from 1000 to 9999)
-    final String randomId = (Random().nextInt(9000) + 1000).toString();
-    return 'ORD$randomId';
+    final random = Random();
+    final number = random.nextInt(9000) + 1000;
+    return 'ORD$number';
   }
 
-  // NEW: Function to pick date
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
+  // --------------------------------------------------
+  // DATE PICKER
+  // --------------------------------------------------
+
+  Future<void> _selectDate() async {
+    final now = DateTime.now();
+
+    final selectedDate = await showDatePicker(
       context: context,
-      initialDate: DateTime.now().add(
-        Duration(days: 7),
-      ), // Default to 7 days from now
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(Duration(days: 365)), // 1 year from now
-      builder: (BuildContext context, Widget? child) {
+      initialDate: now.add(const Duration(days: 7)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+      builder: (context, child) {
         return Theme(
-          data: ThemeData.light().copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Colors.cyan.shade700, // Header background color
-              onPrimary: Colors.white, // Header text color
-              onSurface: Colors.black87, // Body text color
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.dark(
+              primary: _goldColor,
+              onPrimary: _backgroundColor,
+              surface: _cardColor,
+              onSurface: _ivoryColor,
             ),
-            dialogTheme: DialogThemeData(backgroundColor: Colors.white),
           ),
           child: child!,
         );
       },
     );
-    if (picked != null) {
+
+    if (selectedDate != null && mounted) {
+      final formattedDate =
+          '${selectedDate.day}/${selectedDate.month}/${selectedDate.year}';
+
       setState(() {
-        estimatedDeliveryDateController.text =
-            "${picked.day}/${picked.month}/${picked.year}";
+        estimatedDeliveryDateController.text = formattedDate;
       });
     }
   }
 
-  Future<void> submitOrder() async {
-    final String chest = chestController.text.trim();
-    final String waist = waistController.text.trim();
-    final String length = lengthController.text.trim();
-    final String arm = armController.text.trim();
-    final String address = addressController.text.trim();
-    final String phone = phoneController.text.trim();
-    // NEW: Get estimated delivery date
-    final String estimatedDeliveryDate =
-        estimatedDeliveryDateController.text.trim();
+  // --------------------------------------------------
+  // RESET FORM
+  // --------------------------------------------------
 
-    if (selectedTailorInfo == null ||
-        selectedFabricIndex == null ||
+  void resetForm() {
+    chestController.clear();
+    waistController.clear();
+    lengthController.clear();
+    armController.clear();
+    addressController.clear();
+    phoneController.clear();
+    estimatedDeliveryDateController.clear();
+
+    chestUnit = 'in';
+    waistUnit = 'in';
+    lengthUnit = 'in';
+    armUnit = 'in';
+
+    selectedFabric = null;
+    selectedFabricType = null;
+    selectedColor = null;
+    selectedTexture = null;
+    selectedTailorInfo = null;
+  }
+
+  // --------------------------------------------------
+  // SUBMIT ORDER
+  // --------------------------------------------------
+
+  Future<void> submitOrder() async {
+    if (isSubmitting) return;
+
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    if (selectedFabric == null ||
         selectedFabricType == null ||
         selectedColor == null ||
         selectedTexture == null ||
-        chest.isEmpty ||
-        waist.isEmpty ||
-        length.isEmpty ||
-        arm.isEmpty ||
-        address.isEmpty ||
-        phone.isEmpty ||
-        estimatedDeliveryDate.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.cyan.shade200,
-          content: Text(
-            'Please fill all details, select fabric, tailor, type, color, texture, and estimated delivery date.', // UPDATED message
-            style: TextStyle(color: Colors.black87),
-          ),
-        ),
-      );
+        selectedTailorInfo == null) {
+      _showMessage('Please complete all selections.');
       return;
     }
 
-    if (phone.length < 7) {
-      // Basic phone number validation
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: Colors.cyan,
-          content: Text(
-            'Invalid phone number. Please enter a valid phone number.',
-            style: TextStyle(color: Colors.black87),
-          ),
-        ),
-      );
+    if (estimatedDeliveryDateController.text.trim().isEmpty) {
+      _showMessage('Please select an estimated delivery date.');
       return;
     }
 
-    final User? user = FirebaseAuth.instance.currentUser;
+    final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.red.shade300,
-          content: Text('You must be logged in to place an order'),
-        ),
-      );
+      _showMessage('Please login before placing an order.');
       return;
     }
 
@@ -311,91 +325,144 @@ class _FabricsScreenState extends State<FabricsScreen> {
       isSubmitting = true;
     });
 
-    final Fabric fabric = fabrics[selectedFabricIndex!];
-    final String orderId = generateOrderId();
+    final orderId = generateOrderId();
 
     try {
+      final customerName =
+          user.displayName?.split(' - ').first.trim() ?? 'No Name';
+
       await FirebaseFirestore.instance.collection(_ordersCollection).add({
         'orderId': orderId,
         'customerId': user.uid,
-        'customerEmail': user.email,
-        'customerName': (user.displayName?.split(' - ').first ?? 'No Name'),
-        'fabricName': fabric.name,
-        'fabricPrice': fabric.discountedPrice, // Use discounted price
+        'customerEmail': user.email ?? '',
+        'customerName': customerName.isEmpty ? 'No Name' : customerName,
+        'fabricName': selectedFabric!.name,
+        'fabricPrice': selectedFabric!.discountedPrice,
         'selectedFabricType': selectedFabricType,
         'selectedColor': selectedColor,
         'selectedTexture': selectedTexture,
         'measurements': {
-          'chest': chest,
+          'chest': chestController.text.trim(),
           'chestUnit': chestUnit,
-          'waist': waist,
+          'waist': waistController.text.trim(),
           'waistUnit': waistUnit,
-          'length': length,
+          'length': lengthController.text.trim(),
           'lengthUnit': lengthUnit,
-          'arm': arm,
+          'arm': armController.text.trim(),
           'armUnit': armUnit,
         },
-        'deliveryAddress': address,
-        'phoneNumber': phone,
-        'estimatedDeliveryDate': estimatedDeliveryDate, //Add to Firestore
+        'deliveryAddress': addressController.text.trim(),
+        'phoneNumber': phoneController.text.trim(),
+        'estimatedDeliveryDate': estimatedDeliveryDateController.text.trim(),
         'tailorId': selectedTailorInfo!.uid,
         'tailorName': selectedTailorInfo!.name,
-        'tailorEmail': selectedTailorInfo!.email, // Store tailor's email
+        'tailorEmail': selectedTailorInfo!.email,
         'timestamp': FieldValue.serverTimestamp(),
         'status': 'pending',
       });
 
-      if (mounted) {
-        showDialog(
-          context: context,
-          builder:
-              (_) => AlertDialog(
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                title: Text(
-                  'Order Submitted!',
-                  style: TextStyle(
-                    color: Colors.cyan.shade700,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                content: Text(
-                  'Your order has been submitted successfully.\nOrder ID: $orderId',
-                  style: TextStyle(fontSize: 16),
-                ),
-                actions: [
-                  TextButton(
-                    child: Text("OK", style: TextStyle(color: Colors.cyan)),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-        );
-      }
+      if (!mounted) return;
 
       setState(() {
-        selectedFabricIndex = null;
-        selectedTailorInfo = null;
-        resetFabricSelections();
-        chestController.clear();
-        waistController.clear();
-        lengthController.clear();
-        armController.clear();
-        addressController.clear();
-        phoneController.clear();
-        estimatedDeliveryDateController.clear(); // Clear the new controller
+        resetForm();
+        isSubmitting = false;
       });
+
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: _cardColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: const BorderSide(color: _goldColor),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: _goldColor,
+                  size: 58,
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'ORDER PLACED!',
+                  style: TextStyle(
+                    color: _goldColor,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your order has been submitted successfully.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _ivoryColor, fontSize: 14),
+                ),
+                const SizedBox(height: 15),
+                Container(
+                  padding: const EdgeInsets.all(13),
+                  decoration: BoxDecoration(
+                    color: _backgroundColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'YOUR ORDER ID',
+                        style: TextStyle(
+                          color: _goldColor,
+                          fontSize: 11,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        orderId,
+                        style: const TextStyle(
+                          color: _ivoryColor,
+                          fontSize: 23,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _goldColor,
+                      foregroundColor: _backgroundColor,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text(
+                      'DONE',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
     } catch (e) {
-      print('Error submitting order: $e');
+      debugPrint('Order submission error: $e');
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.red.shade300,
-            content: Text('Failed to submit order. Please try again.'),
-          ),
-        );
+        _showMessage('Unable to place your order. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -406,560 +473,1050 @@ class _FabricsScreenState extends State<FabricsScreen> {
     }
   }
 
-  // show3DPreview function remains the same, but now it will receive a Fabric with modelPath
-  void show3DPreview(Fabric fabric) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder:
-            (_) => Preview3DScreen(
-              fabric: fabric,
-              onClose: () {
-                // When preview is closed, pop the screen
-                Navigator.pop(context);
-              },
+  // --------------------------------------------------
+  // MESSAGE
+  // --------------------------------------------------
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: _cardColor,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+  }
+
+  // --------------------------------------------------
+  // SECTION HEADING
+  // --------------------------------------------------
+
+  Widget _sectionHeading(String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              color: _goldColor,
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1,
             ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            subtitle,
+            style: const TextStyle(color: Colors.white60, fontSize: 13),
+          ),
+        ],
       ),
     );
   }
 
-  // buildFabricBox is UPDATED to display the ModelViewer and discounted price
-  Widget buildFabricBox(int index) {
-    final fabric = fabrics[index];
-    final originalPrice = fabric.price;
-    final discountedPrice = fabric.discountedPrice;
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          if (selectedFabricIndex != index) {
-            resetFabricSelections();
-          }
-          selectedFabricIndex = index;
-        });
-      },
-      child: Container(
-        constraints: BoxConstraints(minHeight: 320),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(
-            color:
-                selectedFabricIndex == index
-                    ? Colors.cyan
-                    : Colors.grey.shade300,
-            width:
-                selectedFabricIndex == index
-                    ? 2.0
-                    : 1.0, // Thicker border when selected
-          ),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 6,
-              offset: Offset(0, 3),
-            ),
-          ],
+  // --------------------------------------------------
+  // FABRIC CARD
+  // --------------------------------------------------
+
+  Widget _fabricCard(Fabric fabric) {
+    final isSelected = selectedFabric == fabric;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: _beigeCardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isSelected ? _goldColor : Colors.white30,
+          width: isSelected ? 3 : 1,
         ),
-        padding: EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // This is the key change: Using ModelViewer for display
-            // Wrapped in GestureDetector to allow tapping for full preview
-            GestureDetector(
-              // Wrap ModelViewer with GestureDetector to enable tap
-              onTap: () => show3DPreview(fabric), // Call show3DPreview on tap
-              child: Container(
-                height: 190,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: Colors.grey[200], // Background for the viewer area
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child:
-                    fabric.modelPath != null && fabric.modelPath!.isNotEmpty
-                        ? ModelViewer(
-                          src: fabric.modelPath!, // Your GLB model path
-                          alt: "A 3D model of ${fabric.name}",
-                          ar: true, // Enable AR mode if supported
-                          autoPlay: true, // Model rotates automatically
-                          cameraControls: true, // Allow user to control camera
-                          backgroundColor:
-                              Colors.transparent, // Background of the 3D scene
-                        )
-                        : Center(
-                          child: Text(
-                            '3D Model Not Available\n(Tap for Info)',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.grey[600],
-                              fontSize: 16,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.20),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 3D MODEL AREA - BEIGE BACKGROUND
+          SizedBox(
+            height: 190,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child:
+                      fabric.modelPath != null
+                          ? ModelViewer(
+                            src: fabric.modelPath!,
+                            alt: fabric.name,
+                            ar: false,
+                            autoRotate: true,
+                            cameraControls: true,
+                            backgroundColor: _beigeCardColor,
+                          )
+                          : const Center(
+                            child: Icon(
+                              Icons.checkroom,
+                              color: _beigeDarkColor,
+                              size: 65,
                             ),
                           ),
-                        ),
-              ),
-            ),
-            SizedBox(height: 12),
-            Text(
-              fabric.name,
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
-            ),
-            SizedBox(height: 8),
-            Row(
-              children: [
-                Text(
-                  'Rs. $discountedPrice',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                    color: Colors.cyan.shade700,
-                  ),
                 ),
-                SizedBox(width: 8),
-                Text(
-                  'Rs. $originalPrice',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey,
-                    decoration: TextDecoration.lineThrough,
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _beigeDarkColor,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.view_in_ar, size: 14, color: _goldColor),
+                        SizedBox(width: 5),
+                        Text(
+                          '3D MODEL',
+                          style: TextStyle(
+                            color: _ivoryColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+
+          // FABRIC DETAILS
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 13, 15, 15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  fabric.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _beigeDarkColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Row(
+                  children: [
+                    Text(
+                      'Rs ${fabric.discountedPrice}',
+                      style: const TextStyle(
+                        color: Color(0xFF72552C),
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Rs ${fabric.price}',
+                      style: const TextStyle(
+                        color: _beigeMutedColor,
+                        fontSize: 12,
+                        decoration: TextDecoration.lineThrough,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                SizedBox(
+                  height: 46,
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        selectedFabric = fabric;
+                        selectedFabricType = null;
+                        selectedColor = null;
+                        selectedTexture = null;
+                      });
+                    },
+                    icon: Icon(
+                      isSelected
+                          ? Icons.check_circle
+                          : Icons.shopping_bag_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      isSelected ? 'SELECTED' : 'CHOOSE THIS FABRIC',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor:
+                          isSelected
+                              ? const Color(0xFF72552C)
+                              : _beigeDarkColor,
+                      foregroundColor: _ivoryColor,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 9),
+
+                SizedBox(
+                  height: 40,
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Preview3DScreen(fabric: fabric),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.threed_rotation, size: 17),
+                    label: const Text(
+                      'VIEW 3D MODEL',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _beigeDarkColor,
+                      side: const BorderSide(color: _beigeDarkColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget buildMeasurementField(
+  // --------------------------------------------------
+  // RESPONSIVE FABRIC GRID
+  // --------------------------------------------------
+
+  Widget _fabricGrid(double width) {
+    int columns;
+
+    if (width < 600) {
+      columns = 1;
+    } else if (width < 950) {
+      columns = 2;
+    } else {
+      columns = 3;
+    }
+
+    const spacing = 16.0;
+    final cardWidth = (width - (spacing * (columns - 1))) / columns;
+
+    return Wrap(
+      spacing: spacing,
+      runSpacing: spacing,
+      children:
+          fabrics.map((fabric) {
+            return SizedBox(width: cardWidth, child: _fabricCard(fabric));
+          }).toList(),
+    );
+  }
+
+  // --------------------------------------------------
+  // FORM FIELD DECORATION
+  // --------------------------------------------------
+
+  InputDecoration _inputDecoration(
     String label,
-    TextEditingController controller,
-    String selectedUnit,
-    Function(String?) onUnitChanged,
-  ) {
+    IconData icon, {
+    String? hint,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: Icon(icon, color: _goldColor, size: 20),
+      labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
+      hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+      filled: true,
+      fillColor: const Color(0xFF263244),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Colors.white12),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: _goldColor, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // TEXT FORM FIELD
+  // --------------------------------------------------
+
+  Widget _textField({
+    required String label,
+    required IconData icon,
+    required TextEditingController controller,
+    String? hint,
+    TextInputType keyboardType = TextInputType.text,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      style: const TextStyle(color: _ivoryColor, fontSize: 14),
+      decoration: _inputDecoration(label, icon, hint: hint),
+      validator:
+          validator ??
+          (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'This field is required';
+            }
+            return null;
+          },
+    );
+  }
+
+  // --------------------------------------------------
+  // DROPDOWN FIELD
+  // --------------------------------------------------
+
+  Widget _dropdownField({
+    required String label,
+    required IconData icon,
+    required String? value,
+    required List<String> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return DropdownButtonFormField<String>(
+      value: value,
+      isExpanded: true,
+      dropdownColor: _cardColor,
+      style: const TextStyle(color: _ivoryColor, fontSize: 13),
+      decoration: _inputDecoration(label, icon),
+      iconEnabledColor: _goldColor,
+      items:
+          items.map((item) {
+            return DropdownMenuItem<String>(
+              value: item,
+              child: Text(item, overflow: TextOverflow.ellipsis, maxLines: 1),
+            );
+          }).toList(),
+      onChanged: onChanged,
+      validator: (value) {
+        if (value == null || value.isEmpty) {
+          return 'Please select an option';
+        }
+        return null;
+      },
+    );
+  }
+
+  // --------------------------------------------------
+  // MEASUREMENT FIELD
+  // --------------------------------------------------
+
+  Widget _measurementField({
+    required String label,
+    required TextEditingController controller,
+    required String unit,
+    required ValueChanged<String?> onUnitChanged,
+  }) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          flex: 2,
-          child: TextField(
+          flex: 3,
+          child: _textField(
+            label: label,
+            icon: Icons.straighten,
             controller: controller,
-            decoration: InputDecoration(
-              labelText: label,
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: Colors.cyan),
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Required';
+              }
+
+              final number = double.tryParse(value.trim());
+
+              if (number == null || number <= 0) {
+                return 'Enter valid value';
+              }
+
+              return null;
+            },
           ),
         ),
-        SizedBox(width: 12),
+        const SizedBox(width: 9),
         Expanded(
-          flex: 1,
+          flex: 2,
           child: DropdownButtonFormField<String>(
-            value: selectedUnit,
-            items:
-                units
-                    .map(
-                      (unit) =>
-                          DropdownMenuItem(value: unit, child: Text(unit)),
-                    )
-                    .toList(),
+            value: unit,
+            isExpanded: true,
+            dropdownColor: _cardColor,
+            style: const TextStyle(color: _ivoryColor, fontSize: 13),
+            decoration: _inputDecoration('Unit', Icons.straighten),
+            iconEnabledColor: _goldColor,
+            items: const [
+              DropdownMenuItem(value: 'in', child: Text('Inches')),
+              DropdownMenuItem(value: 'cm', child: Text('CM')),
+            ],
             onChanged: onUnitChanged,
-            decoration: InputDecoration(
-              labelText: 'Unit',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: Colors.cyan),
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStyledDropdown<T>({
-    required String hintText,
-    required T? value,
-    required List<DropdownMenuItem<T>> items,
-    required ValueChanged<T?> onChanged,
-    String? Function(T?)? validator,
-  }) {
-    return DropdownButtonFormField<T>(
-      value: value,
-      hint: Text(hintText),
-      isExpanded: true,
-      items: items,
-      onChanged: onChanged,
-      decoration: InputDecoration(
-        labelText: hintText,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        enabledBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: Colors.cyan),
-          borderRadius: BorderRadius.circular(12),
+  // --------------------------------------------------
+  // TAILOR DROPDOWN
+  // --------------------------------------------------
+
+  Widget _tailorDropdown() {
+    if (isLoadingTailors) {
+      return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFF263244),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: Colors.white12),
         ),
-      ),
-      validator: validator,
+        child: const Row(
+          children: [
+            SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: _goldColor,
+              ),
+            ),
+            SizedBox(width: 12),
+            Text('Loading tailors...', style: TextStyle(color: _ivoryColor)),
+          ],
+        ),
+      );
+    }
+
+    if (tailorLoadingError) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF263244),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Unable to load tailors.',
+                style: TextStyle(color: _ivoryColor),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: fetchTailors,
+              icon: const Icon(Icons.refresh, color: _goldColor),
+              label: const Text('RETRY', style: TextStyle(color: _goldColor)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (tailors.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF263244),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: const Column(
+          children: [
+            Icon(Icons.person_search, color: _goldColor, size: 32),
+            SizedBox(height: 8),
+            Text(
+              'No Tailors Found',
+              style: TextStyle(color: _ivoryColor, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Please try again later.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return DropdownButtonFormField<TailorInfo>(
+      value: selectedTailorInfo,
+      isExpanded: true,
+      dropdownColor: _cardColor,
+      style: const TextStyle(color: _ivoryColor, fontSize: 13),
+      decoration: _inputDecoration('Select Tailor', Icons.person_outline),
+      iconEnabledColor: _goldColor,
+      items:
+          tailors.map((tailor) {
+            return DropdownMenuItem<TailorInfo>(
+              value: tailor,
+              child: Text(tailor.name, overflow: TextOverflow.ellipsis),
+            );
+          }).toList(),
+      onChanged: (value) {
+        setState(() {
+          selectedTailorInfo = value;
+        });
+      },
+      validator: (value) {
+        if (value == null) {
+          return 'Please select a tailor';
+        }
+        return null;
+      },
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final selectedFabric =
-        selectedFabricIndex != null ? fabrics[selectedFabricIndex!] : null;
+  // --------------------------------------------------
+  // ORDER FORM
+  // --------------------------------------------------
 
-    // NEW: card ki chaudai. Mobile pe poori width (pehle jaisa),
-    // web / bari screen pe max 340 taake fabric bade bade na dikhein.
-    final double cardWidth = min(340.0, MediaQuery.of(context).size.width - 32);
+  Widget _orderForm() {
+    if (selectedFabric == null) {
+      return const SizedBox.shrink();
+    }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Place Order'),
-        backgroundColor: Colors.cyan.shade600,
-        actions: [
-          if (selectedFabric != null)
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  selectedFabricIndex = null;
-                  selectedTailorInfo = null;
-                  resetFabricSelections();
-                  chestController.clear();
-                  waistController.clear();
-                  lengthController.clear();
-                  armController.clear();
-                  addressController.clear();
-                  phoneController.clear();
-                  estimatedDeliveryDateController.clear();
-                });
-              },
-              child: Text(
-                'Change Fabric',
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-        ],
+    final fabric = selectedFabric!;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _cardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _goldColor.withValues(alpha: 0.5)),
       ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.all(16),
-        // NEW: content ko beech mein rakhein aur max chaudai limit karein
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: selectedFabric == null ? 1200 : 600,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionHeading(
+              'CUSTOMIZE YOUR ORDER',
+              'Enter your preferences and measurements.',
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (selectedFabric == null) ...[
-                  Text(
-                    "Select a Fabric",
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.cyan.shade800,
-                    ),
-                  ),
-                  SizedBox(height: 16),
-                  // CHANGED: Column ki jagah Wrap. Bari screen pe fabrics
-                  // ek row mein kai kai, mobile pe ek ke neeche ek.
-                  Wrap(
-                    spacing: 24,
-                    runSpacing: 24,
-                    alignment: WrapAlignment.start,
-                    children:
-                        fabrics.asMap().entries.map((entry) {
-                          final index = entry.key;
-                          return SizedBox(
-                            width: cardWidth,
-                            child: buildFabricBox(index),
-                          );
-                        }).toList(),
-                  ),
-                ] else ...[
-                  // CHANGED: selected fabric card bhi beech mein, chhoti chaudai ke saath
-                  Center(
-                    child: SizedBox(
-                      width: cardWidth,
-                      child: buildFabricBox(
-                        selectedFabricIndex!,
-                      ), // Display the selected fabric box
-                    ),
-                  ),
-                  SizedBox(height: 20),
 
-                  _buildStyledDropdown<String>(
-                    hintText: "Select Style/Type", // Updated hint
-                    value: selectedFabricType,
-                    items:
-                        selectedFabric.fabricTypes.map((type) {
-                          return DropdownMenuItem<String>(
-                            value: type,
-                            child: Text(type),
-                          );
-                        }).toList(),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        selectedFabricType = newValue;
-                      });
-                    },
-                    validator:
-                        (value) =>
-                            value == null ? 'Please select a style/type' : null,
-                  ),
-                  SizedBox(height: 12),
-
-                  _buildStyledDropdown<String>(
-                    hintText: "Select Color",
-                    value: selectedColor,
-                    items:
-                        selectedFabric.colors.map((color) {
-                          return DropdownMenuItem<String>(
-                            value: color,
-                            child: Text(color),
-                          );
-                        }).toList(),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        selectedColor = newValue;
-                      });
-                    },
-                    validator:
-                        (value) =>
-                            value == null ? 'Please select a color' : null,
-                  ),
-                  SizedBox(height: 12),
-
-                  _buildStyledDropdown<String>(
-                    hintText: "Select Texture",
-                    value: selectedTexture,
-                    items:
-                        selectedFabric.textures.map((texture) {
-                          return DropdownMenuItem<String>(
-                            value: texture,
-                            child: Text(texture),
-                          );
-                        }).toList(),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        selectedTexture = newValue;
-                      });
-                    },
-                    validator:
-                        (value) =>
-                            value == null ? 'Please select a texture' : null,
-                  ),
-                  SizedBox(height: 20),
-
-                  tailorList.isEmpty
-                      ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12.0),
-                        child: Center(
-                          child: Text(
-                            'Loading tailors...',
-                            style: TextStyle(color: Colors.grey, fontSize: 16),
+            // SELECTED FABRIC SUMMARY
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _beigeCardColor,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.checkroom, color: _beigeDarkColor, size: 30),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fabric.name,
+                          style: const TextStyle(
+                            color: _beigeDarkColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
                           ),
                         ),
-                      )
-                      : _buildStyledDropdown<TailorInfo>(
-                        hintText: "Select Tailor",
-                        value: selectedTailorInfo,
-                        items:
-                            tailorList.map((tailor) {
-                              return DropdownMenuItem<TailorInfo>(
-                                value: tailor,
-                                child: Text(tailor.name),
-                              );
-                            }).toList(),
-                        onChanged: (TailorInfo? newValue) {
-                          setState(() {
-                            selectedTailorInfo = newValue;
-                          });
-                        },
-                        validator:
-                            (value) =>
-                                value == null ? 'Please select a tailor' : null,
-                      ),
-                  SizedBox(height: 12),
-                  buildMeasurementField(
-                    "Chest",
-                    chestController,
-                    chestUnit,
-                    (v) => setState(() => chestUnit = v!),
-                  ),
-                  SizedBox(height: 12),
-                  buildMeasurementField(
-                    "Waist",
-                    waistController,
-                    waistUnit,
-                    (v) => setState(() => waistUnit = v!),
-                  ),
-                  SizedBox(height: 12),
-                  buildMeasurementField(
-                    "Length",
-                    lengthController,
-                    lengthUnit,
-                    (v) => setState(() => lengthUnit = v!),
-                  ),
-                  SizedBox(height: 12),
-                  buildMeasurementField(
-                    "Arm",
-                    armController,
-                    armUnit,
-                    (v) => setState(() => armUnit = v!),
-                  ),
-                  SizedBox(height: 12),
-                  TextField(
-                    controller: addressController,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: 'Delivery Address',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: Colors.cyan),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12),
-                  // NEW: Estimated Delivery Date TextField
-                  GestureDetector(
-                    onTap: () => _selectDate(context),
-                    child: AbsorbPointer(
-                      child: TextField(
-                        controller: estimatedDeliveryDateController,
-                        decoration: InputDecoration(
-                          labelText: 'Estimated Delivery Date',
-                          filled: true,
-                          fillColor: Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderSide: BorderSide(color: Colors.cyan),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          suffixIcon: Icon(
-                            Icons.calendar_today,
-                            color: Colors.cyan,
+                        const SizedBox(height: 4),
+                        Text(
+                          'Rs ${fabric.discountedPrice}',
+                          style: const TextStyle(
+                            color: Color(0xFF72552C),
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                  SizedBox(height: 12),
-                  TextField(
-                    controller: phoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(
-                      labelText: 'Phone Number',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: Colors.cyan),
-                        borderRadius: BorderRadius.circular(12),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        selectedFabric = null;
+                        selectedFabricType = null;
+                        selectedColor = null;
+                        selectedTexture = null;
+                      });
+                    },
+                    child: const Text(
+                      'CHANGE',
+                      style: TextStyle(
+                        color: Color(0xFF72552C),
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ),
-                  SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: isSubmitting ? null : submitOrder,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.cyan.shade700,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 40,
-                        vertical: 16,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      minimumSize: Size(double.infinity, 50),
-                    ),
-                    child:
-                        isSubmitting
-                            ? SizedBox(
-                              height: 24,
-                              width: 24,
-                              child: CircularProgressIndicator(
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  Colors.white,
-                                ),
-                              ),
-                            )
-                            : Text(
-                              'Submit Order',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
                   ),
                 ],
-              ],
+              ),
             ),
+
+            const SizedBox(height: 22),
+
+            const Text(
+              'FABRIC PREFERENCES',
+              style: TextStyle(
+                color: _goldColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 13),
+
+            _dropdownField(
+              label: 'Fabric Type',
+              icon: Icons.category_outlined,
+              value: selectedFabricType,
+              items: fabric.fabricTypes,
+              onChanged: (value) {
+                setState(() {
+                  selectedFabricType = value;
+                });
+              },
+            ),
+            const SizedBox(height: 14),
+
+            _dropdownField(
+              label: 'Select Color',
+              icon: Icons.palette_outlined,
+              value: selectedColor,
+              items: fabric.colors,
+              onChanged: (value) {
+                setState(() {
+                  selectedColor = value;
+                });
+              },
+            ),
+            const SizedBox(height: 14),
+
+            _dropdownField(
+              label: 'Select Texture',
+              icon: Icons.texture,
+              value: selectedTexture,
+              items: fabric.textures,
+              onChanged: (value) {
+                setState(() {
+                  selectedTexture = value;
+                });
+              },
+            ),
+
+            const SizedBox(height: 25),
+
+            const Text(
+              'BODY MEASUREMENTS',
+              style: TextStyle(
+                color: _goldColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Enter your measurements carefully.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 15),
+
+            _measurementField(
+              label: 'Chest',
+              controller: chestController,
+              unit: chestUnit,
+              onUnitChanged: (value) {
+                if (value != null) {
+                  setState(() => chestUnit = value);
+                }
+              },
+            ),
+            const SizedBox(height: 13),
+
+            _measurementField(
+              label: 'Waist',
+              controller: waistController,
+              unit: waistUnit,
+              onUnitChanged: (value) {
+                if (value != null) {
+                  setState(() => waistUnit = value);
+                }
+              },
+            ),
+            const SizedBox(height: 13),
+
+            _measurementField(
+              label: 'Length',
+              controller: lengthController,
+              unit: lengthUnit,
+              onUnitChanged: (value) {
+                if (value != null) {
+                  setState(() => lengthUnit = value);
+                }
+              },
+            ),
+            const SizedBox(height: 13),
+
+            _measurementField(
+              label: 'Arm',
+              controller: armController,
+              unit: armUnit,
+              onUnitChanged: (value) {
+                if (value != null) {
+                  setState(() => armUnit = value);
+                }
+              },
+            ),
+
+            const SizedBox(height: 25),
+
+            const Text(
+              'DELIVERY INFORMATION',
+              style: TextStyle(
+                color: _goldColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 15),
+
+            _textField(
+              label: 'Delivery Address',
+              icon: Icons.location_on_outlined,
+              controller: addressController,
+              hint: 'Enter your complete address',
+              validator: (value) {
+                if (value == null || value.trim().length < 5) {
+                  return 'Please enter a valid address';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 14),
+
+            _textField(
+              label: 'Phone Number',
+              icon: Icons.phone_outlined,
+              controller: phoneController,
+              hint: 'Enter your contact number',
+              keyboardType: TextInputType.phone,
+              validator: (value) {
+                if (value == null || value.trim().length < 7) {
+                  return 'Please enter a valid phone number';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 14),
+
+            TextFormField(
+              controller: estimatedDeliveryDateController,
+              readOnly: true,
+              style: const TextStyle(color: _ivoryColor, fontSize: 14),
+              onTap: _selectDate,
+              decoration: _inputDecoration(
+                'Estimated Delivery Date',
+                Icons.calendar_month_outlined,
+                hint: 'Choose delivery date',
+              ).copyWith(
+                suffixIcon: IconButton(
+                  onPressed: _selectDate,
+                  icon: const Icon(Icons.date_range, color: _goldColor),
+                ),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Please select a delivery date';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 25),
+
+            const Text(
+              'CHOOSE YOUR TAILOR',
+              style: TextStyle(
+                color: _goldColor,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 13),
+
+            _tailorDropdown(),
+
+            const SizedBox(height: 27),
+
+            // SUBMIT BUTTON
+            SizedBox(
+              width: double.infinity,
+              height: 54,
+              child: ElevatedButton.icon(
+                onPressed: isSubmitting ? null : submitOrder,
+                icon:
+                    isSubmitting
+                        ? const SizedBox(
+                          height: 19,
+                          width: 19,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _backgroundColor,
+                          ),
+                        )
+                        : const Icon(Icons.shopping_bag_outlined),
+                label: Text(
+                  isSubmitting ? 'PLEASE WAIT...' : 'SUBMIT ORDER',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _goldColor,
+                  foregroundColor: _backgroundColor,
+                  disabledBackgroundColor: _goldColor.withValues(alpha: 0.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  elevation: 2,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            const Center(
+              child: Text(
+                'Please review your details before submitting.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // MAIN SCREEN
+  // --------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _backgroundColor,
+      appBar: AppBar(
+        backgroundColor: _backgroundColor,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: _goldColor),
+        title: const Text(
+          'FABRIC COLLECTION',
+          style: TextStyle(
+            color: _goldColor,
+            fontWeight: FontWeight.bold,
+            fontSize: 17,
+            letterSpacing: 1.1,
           ),
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 5),
+
+                      const Text(
+                        'Discover Your Style',
+                        style: TextStyle(
+                          color: _ivoryColor,
+                          fontSize: 27,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+
+                      const Text(
+                        'Explore our collection and customize your outfit.',
+                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                      ),
+
+                      const SizedBox(height: 25),
+
+                      if (selectedFabric == null) ...[
+                        _sectionHeading(
+                          'OUR COLLECTION',
+                          'Choose a fabric to customize your outfit.',
+                        ),
+                        _fabricGrid(constraints.maxWidth),
+                      ] else ...[
+                        _orderForm(),
+                      ],
+
+                      const SizedBox(height: 35),
+
+                      Center(
+                        child: Text(
+                          'PREMIUM TAILORING EXPERIENCE',
+                          style: TextStyle(
+                            color: _goldColor.withValues(alpha: 0.7),
+                            fontSize: 10,
+                            letterSpacing: 1.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 15),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-// Preview3DScreen - UPDATED to use ModelViewer
+// --------------------------------------------------
+// FULL SCREEN 3D PREVIEW
+// --------------------------------------------------
+
 class Preview3DScreen extends StatelessWidget {
   final Fabric fabric;
-  final VoidCallback onClose;
 
-  const Preview3DScreen({
-    super.key,
-    required this.fabric,
-    required this.onClose,
-  });
+  const Preview3DScreen({super.key, required this.fabric});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _beigeCardColor,
       appBar: AppBar(
-        title: Text('3D Preview: ${fabric.name}'),
-        backgroundColor: Colors.cyan.shade600,
-        leading: IconButton(icon: Icon(Icons.close), onPressed: onClose),
+        backgroundColor: _beigeCardColor,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: _beigeDarkColor),
+        title: Text(
+          fabric.name,
+          style: const TextStyle(
+            color: _beigeDarkColor,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
-      body:
-          fabric.modelPath != null && fabric.modelPath!.isNotEmpty
-              ? ModelViewer(
-                src: fabric.modelPath!, // Load the 3D model
-                alt: "A 3D model of ${fabric.name}",
-                ar: true, // Enable Augmented Reality
-                autoPlay: true, // Auto-rotate model
-                cameraControls: true, // Allow user to control camera
-                backgroundColor: Colors.white, // Background of the 3D view
-              )
-              : Center(
-                child: Text(
-                  'No 3D model available for ${fabric.name}.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, color: Colors.grey),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child:
+                  fabric.modelPath != null
+                      ? ModelViewer(
+                        src: fabric.modelPath!,
+                        alt: fabric.name,
+                        ar: false,
+                        autoRotate: true,
+                        cameraControls: true,
+                        backgroundColor: _beigeCardColor,
+                      )
+                      : const Center(
+                        child: Icon(
+                          Icons.checkroom,
+                          color: _beigeDarkColor,
+                          size: 80,
+                        ),
+                      ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text(
+                    'BACK TO COLLECTION',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _beigeDarkColor,
+                    foregroundColor: _ivoryColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

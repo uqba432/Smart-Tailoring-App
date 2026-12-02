@@ -1,12 +1,11 @@
-import 'dart:async'; // Import for StreamSubscription
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart'; // Import Firestore
-import 'package:flutter_local_notifications/flutter_local_notifications.dart'; // For local notifications
-import 'package:audioplayers/audioplayers.dart'; // For custom sounds
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:audioplayers/audioplayers.dart';
 
-// Import other screens
 import 'incoming_orders_screen.dart';
 import 'completed_orders_screen.dart';
 import 'update_status_screen.dart';
@@ -22,425 +21,787 @@ class TailorDashboardScreen extends StatefulWidget {
 
 class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
   String? _currentTailorId;
 
   FlutterLocalNotificationsPlugin? flutterLocalNotificationsPlugin;
   AudioPlayer? audioPlayer;
 
-  // StreamSubscription to manage the Firestore listener's lifecycle
-  StreamSubscription<QuerySnapshot>? _orderSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _orderSubscription;
+
+  bool _hasReceivedInitialSnapshot = false;
+
+  static const Color midnight = Color(0xFF111827);
+  static const Color champagne = Color(0xFFC6A56B);
+  static const Color ivory = Color(0xFFF5F1E8);
+  static const Color olive = Color(0xFF26352F);
+  static const Color muted = Color(0xFF667085);
 
   @override
   void initState() {
     super.initState();
+
     _initializeNotifications();
     _initializeAudioPlayer();
-    _getCurrentTailorIdAndStartListening(); // Get ID and start listener
+    _getCurrentTailorIdAndStartListening();
   }
+
+  // --------------------------------------------------
+  // INITIALIZATION
+  // --------------------------------------------------
 
   Future<void> _getCurrentTailorIdAndStartListening() async {
     final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser != null) {
-      setState(() {
-        _currentTailorId = currentUser.uid;
-      });
-      _startNewOrderListener(); // Start listening once we have the tailor ID
-    } else {
-      print("Tailor not logged in on dashboard init.");
-      // In a real app, you might want to show a login prompt or navigate to login.
-      // For now, if no user, the listener won't start.
+
+    if (currentUser == null) {
+      debugPrint('Tailor is not logged in.');
+      return;
     }
+
+    if (!mounted) return;
+
+    setState(() {
+      _currentTailorId = currentUser.uid;
+    });
+
+    _startNewOrderListener();
   }
 
-  void _initializeNotifications() {
-    flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-    const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+  Future<void> _initializeNotifications() async {
+    try {
+      flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
-    // **CRITICAL CHANGE: Removed DarwinInitializationSettings entirely**
-    // This will make the plugin only initialize for Android.
+      const AndroidInitializationSettings androidSettings =
+          AndroidInitializationSettings('@mipmap/ic_launcher');
 
-    final InitializationSettings
-    initializationSettings = InitializationSettings(
-      android: initializationSettingsAndroid,
-      // Omit the 'iOS' parameter to prevent iOS-specific initialization errors
-      // iOS: initializationSettingsDarwin, // <-- REMOVED THIS LINE
-    );
+      const InitializationSettings initializationSettings =
+          InitializationSettings(android: androidSettings);
 
-    flutterLocalNotificationsPlugin!.initialize(
-      initializationSettings,
-      onDidReceiveNotificationResponse: (NotificationResponse response) async {
-        // This callback will now only trigger for Android notifications.
-        if (response.payload != null &&
-            response.payload!.startsWith('order_')) {
-          String orderId = response.payload!.substring(6);
-          print('Notification tapped on dashboard for order: $orderId');
-          // Navigate to IncomingOrdersScreen or specific order details
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => IncomingOrdersScreen()),
-          );
-        }
-      },
-    );
+      await flutterLocalNotificationsPlugin!.initialize(
+        initializationSettings,
+        onDidReceiveNotificationResponse: (
+          NotificationResponse response,
+        ) async {
+          final payload = response.payload;
+
+          if (payload != null && payload.startsWith('order_')) {
+            final orderId = payload.substring(6);
+
+            debugPrint('Notification tapped for order: $orderId');
+
+            if (!mounted) return;
+
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => IncomingOrdersScreen()),
+            );
+          }
+        },
+      );
+    } catch (error) {
+      debugPrint('Notification initialization error: $error');
+    }
   }
 
   void _initializeAudioPlayer() {
     audioPlayer = AudioPlayer();
-    // Optional: Preload sound for faster playback if needed
-    // audioPlayer?.setSourceAsset('sounds/new_order_alert.mp3');
   }
 
-  // --- Core Listener Function ---
+  // --------------------------------------------------
+  // REAL-TIME NEW ORDER LISTENER
+  // --------------------------------------------------
+
   void _startNewOrderListener() {
     if (_currentTailorId == null) {
-      print("Cannot start listener: Tailor ID is null.");
+      debugPrint('Cannot start order listener: Tailor ID is null.');
       return;
     }
 
-    // Cancel any existing subscription to avoid duplicates if ID changes
     _orderSubscription?.cancel();
+    _hasReceivedInitialSnapshot = false;
 
     _orderSubscription = _firestore
         .collection('orders')
         .where('tailorId', isEqualTo: _currentTailorId)
-        .where(
-          'status',
-          isEqualTo: 'pending',
-        ) // Only listen for new pending orders
-        .snapshots() // Get the real-time stream!
+        .where('status', isEqualTo: 'pending')
+        .snapshots()
         .listen(
-          (QuerySnapshot snapshot) {
-            // Iterate through document changes to find new additions
-            for (var change in snapshot.docChanges) {
+          (snapshot) {
+            // First snapshot contains existing pending orders.
+            // Do not play alerts for those old orders.
+            if (!_hasReceivedInitialSnapshot) {
+              _hasReceivedInitialSnapshot = true;
+              debugPrint('Initial orders snapshot received.');
+              return;
+            }
+
+            for (final change in snapshot.docChanges) {
               if (change.type == DocumentChangeType.added) {
-                final newOrderData = change.doc.data() as Map<String, dynamic>;
-                final orderId = change.doc.id; // Get the document ID as orderId
+                final newOrderData = change.doc.data();
+                final orderId = change.doc.id;
+
                 final customerName =
-                    newOrderData['customerName'] ?? 'Unknown Customer';
+                    newOrderData?['customerName']?.toString() ??
+                    'Unknown Customer';
 
-                print('New order detected on Dashboard: $orderId');
+                debugPrint('New order detected: $orderId');
 
-                // Trigger your in-app visual alert (SnackBar)
                 _showDashboardSnackBar(
                   'New Order Arrived!',
                   'Order from $customerName',
-                  orderId: orderId,
                 );
 
-                // Play custom sound
                 _playCustomSound();
-
-                // Optionally, update a badge count on the "Incoming Orders" tile
-                // This would require a state management solution (Provider, Riverpod, etc.)
-                // that allows the dashboard to react to this event. (Beyond current scope but good to know)
               }
             }
           },
           onError: (error) {
-            print("Error listening to new orders: $error");
+            debugPrint('Error listening to new orders: $error');
           },
         );
   }
 
-  // Function to show the SnackBar on the dashboard
-  Future<void> _showDashboardSnackBar(
-    String title,
-    String body, {
-    String? orderId,
-  }) async {
-    // Ensure context is still valid before showing SnackBar
+  // --------------------------------------------------
+  // NEW ORDER ALERT
+  // --------------------------------------------------
+
+  void _showDashboardSnackBar(String title, String body) {
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$title\n$body'),
-        duration: const Duration(
-          seconds: 5,
-        ), // Keep it a bit longer to be noticed
-        backgroundColor: Colors.cyan.shade700,
-        action: SnackBarAction(
-          label: 'View Orders',
-          textColor: Colors.white,
-          onPressed: () {
-            // Navigate to the Incoming Orders screen
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => IncomingOrdersScreen()),
-            );
-          },
+    final messenger = ScaffoldMessenger.of(context);
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: midnight,
+          duration: const Duration(seconds: 5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: champagne, width: 1),
+          ),
+          content: Row(
+            children: [
+              const Icon(
+                Icons.notifications_active_rounded,
+                color: champagne,
+                size: 28,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: champagne,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      body,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'VIEW ORDERS',
+            textColor: champagne,
+            onPressed: () {
+              if (!mounted) return;
+
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => IncomingOrdersScreen()),
+              );
+            },
+          ),
         ),
-      ),
-    );
+      );
   }
 
-  // Function to play the custom sound
   Future<void> _playCustomSound() async {
     try {
       if (audioPlayer != null) {
-        // Ensure your sound file is in assets/sounds/ and declared in pubspec.yaml
         await audioPlayer!.play(AssetSource('sounds/new_order_alert.mp3'));
-        print('Playing custom sound...');
       }
-    } catch (e) {
-      print('Error playing sound: $e');
+    } catch (error) {
+      debugPrint('Error playing order alert sound: $error');
     }
   }
 
-  // Modified logout function to use named route as originally intended
-  void _logout(BuildContext context) async {
-    await FirebaseAuth.instance.signOut();
-    // Cancel the Firestore listener upon logout
-    _orderSubscription?.cancel();
-    // Navigate to the '/login' named route.
-    Navigator.pushReplacementNamed(context, '/login');
+  // --------------------------------------------------
+  // LOGOUT
+  // --------------------------------------------------
+
+  Future<void> _logout() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+
+      await _orderSubscription?.cancel();
+      _orderSubscription = null;
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    } catch (error) {
+      debugPrint('Logout error: $error');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Logout nahi ho saka. Dobara try karein.'),
+        ),
+      );
+    }
   }
+
+  // --------------------------------------------------
+  // NAVIGATION
+  // --------------------------------------------------
+
+  void _openScreen(Widget screen) {
+    Navigator.pop(context);
+
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  // --------------------------------------------------
+  // DASHBOARD
+  // --------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    // Show a loading indicator until tailorId is fetched and listener starts
     if (_currentTailorId == null) {
       return Scaffold(
-        appBar: AppBar(
-          title: Text("Tailor Dashboard"),
-          backgroundColor: Colors.cyan,
-        ),
-        body: const Center(
-          child: CircularProgressIndicator(color: Colors.cyan),
+        backgroundColor: midnight,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.content_cut_rounded, color: champagne, size: 48),
+              const SizedBox(height: 22),
+              const CircularProgressIndicator(color: champagne),
+              const SizedBox(height: 18),
+              Text(
+                'Loading your dashboard...',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     return Scaffold(
+      backgroundColor: ivory,
+
       appBar: AppBar(
-        title: const Text("Tailor Dashboard"),
-        backgroundColor: Colors.cyan,
+        backgroundColor: midnight,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: false,
+        title: const Text(
+          'Tailor Dashboard',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.3,
+          ),
+        ),
+        iconTheme: const IconThemeData(color: champagne),
+        actions: [
+          IconButton(
+            tooltip: 'Profile',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ProfileScreen()),
+              );
+            },
+            icon: const Icon(
+              Icons.account_circle_outlined,
+              color: champagne,
+              size: 27,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: <Widget>[
-            const DrawerHeader(
-              decoration: BoxDecoration(color: Colors.cyan),
-              child: Text(
-                'Smart Tailoring',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontStyle: FontStyle.italic,
-                  fontWeight: FontWeight.bold,
-                ),
+
+      drawer: _buildDrawer(),
+
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 30),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1150),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildWelcomeCard(),
+
+                  const SizedBox(height: 28),
+
+                  const Text(
+                    'Dashboard Overview',
+                    style: TextStyle(
+                      color: midnight,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 7),
+
+                  const Text(
+                    'Manage your orders, appointments and profile.',
+                    style: TextStyle(color: muted, fontSize: 14),
+                  ),
+
+                  const SizedBox(height: 22),
+
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      int columns = 2;
+
+                      if (constraints.maxWidth >= 600) {
+                        columns = 3;
+                      }
+
+                      if (constraints.maxWidth >= 950) {
+                        columns = 4;
+                      }
+
+                      const spacing = 16.0;
+
+                      final itemWidth =
+                          (constraints.maxWidth - spacing * (columns - 1)) /
+                          columns;
+
+                      return Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: [
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath: 'assets/icons/incoming.png',
+                            icon: Icons.shopping_bag_outlined,
+                            label: 'Incoming Orders',
+                            subtitle: 'View new orders',
+                            onTap: () => _openScreen(IncomingOrdersScreen()),
+                          ),
+
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath: 'assets/icons/completed.png',
+                            icon: Icons.task_alt_rounded,
+                            label: 'Completed Orders',
+                            subtitle: 'View completed work',
+                            onTap: () => _openScreen(CompletedOrdersScreen()),
+                          ),
+
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath: 'assets/icons/status.png',
+                            icon: Icons.sync_rounded,
+                            label: 'Update Status',
+                            subtitle: 'Manage order status',
+                            onTap: () => _openScreen(UpdateStatusScreen()),
+                          ),
+
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath:
+                                'assets/icons/appointment_screen_tailor.png',
+                            icon: Icons.calendar_month_outlined,
+                            label: 'Appointments',
+                            subtitle: 'Manage appointments',
+                            onTap: () => _openScreen(AppointmentsScreen()),
+                          ),
+
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath: 'assets/icons/tailor_profile.png',
+                            icon: Icons.person_outline_rounded,
+                            label: 'My Profile',
+                            subtitle: 'View your account',
+                            onTap: () => _openScreen(ProfileScreen()),
+                          ),
+
+                          _buildDashboardItem(
+                            width: itemWidth,
+                            imagePath: 'assets/icons/logout.png',
+                            icon: Icons.logout_rounded,
+                            label: 'Logout',
+                            subtitle: 'Sign out of account',
+                            onTap: _logout,
+                            isLogout: true,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  _buildFooter(),
+                ],
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.home),
-              title: const Text('Home'),
-              onTap: () {
-                Navigator.pop(context); // Close drawer
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.person),
-              title: const Text('Profile'),
-              onTap: () {
-                Navigator.pop(context); // Close drawer first
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => ProfileScreen()),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text('Logout'),
-              onTap: () => _logout(context),
-            ),
-          ],
+          ),
         ),
       ),
-      body: Container(
-        color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            int crossAxisCount = 2; // Default for phones
+    );
+  }
 
-            if (constraints.maxWidth > 600) {
-              crossAxisCount = 3; // For tablets
-            }
-            if (constraints.maxWidth > 900) {
-              crossAxisCount = 4; // For larger tablets/web
-            }
+  // --------------------------------------------------
+  // WELCOME CARD
+  // --------------------------------------------------
 
-            double horizontalPadding = 16.0;
-            double itemSpacing = 16.0;
-            double totalHorizontalSpaceConsumed =
-                (crossAxisCount - 1) * itemSpacing + 2 * horizontalPadding;
-
-            double itemWidth =
-                (constraints.maxWidth - totalHorizontalSpaceConsumed) /
-                crossAxisCount;
-
-            double desiredContentHeight = 110.0;
-
-            double itemPaddingVertical = 12.0;
-            double itemHeight =
-                desiredContentHeight + (2 * itemPaddingVertical);
-
-            double calculatedChildAspectRatio = itemWidth / itemHeight;
-
-            return GridView.count(
-              crossAxisCount: crossAxisCount,
-              crossAxisSpacing: itemSpacing,
-              mainAxisSpacing: 16.0,
-              childAspectRatio:
-                  calculatedChildAspectRatio > 0
-                      ? calculatedChildAspectRatio
-                      : 1.0,
+  Widget _buildWelcomeCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: midnight,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: champagne.withValues(alpha: 0.65), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: midnight.withValues(alpha: 0.12),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildDashboardItem(
-                  context,
-                  imagePath: 'assets/icons/incoming.png', // Corrected path
-                  label: 'Incoming Orders',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => IncomingOrdersScreen()),
-                    );
-                  },
-                  itemWidth: itemWidth,
+                const Text(
+                  'SMART TAILORING',
+                  style: TextStyle(
+                    color: champagne,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2,
+                  ),
                 ),
-                _buildDashboardItem(
-                  context,
-                  imagePath: 'assets/icons/completed.png', // Corrected path
-                  label: 'Completed Orders',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CompletedOrdersScreen(),
-                      ), // Ensure this screen exists
-                    );
-                  },
-                  itemWidth: itemWidth,
+                const SizedBox(height: 12),
+                const Text(
+                  'Welcome, Tailor!',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-                _buildDashboardItem(
-                  context,
-                  imagePath: 'assets/icons/status.png', // Corrected path
-                  label: 'Update Status',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => UpdateStatusScreen(),
-                      ), // Ensure this screen exists
-                    );
-                  },
-                  itemWidth: itemWidth,
-                ),
-                _buildDashboardItem(
-                  context,
-                  imagePath:
-                      'assets/icons/appointment_screen_tailor.png', // Corrected path
-                  label: 'Appointments',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => AppointmentsScreen(),
-                      ), // Ensure this screen exists
-                    );
-                  },
-                  itemWidth: itemWidth,
-                ),
-                _buildDashboardItem(
-                  context,
-                  imagePath:
-                      'assets/icons/tailor_profile.png', // Corrected path
-                  label: 'Profile',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProfileScreen(),
-                      ), // Ensure this screen exists
-                    );
-                  },
-                  itemWidth: itemWidth,
-                ),
-                _buildDashboardItem(
-                  context,
-                  imagePath: 'assets/icons/logout.png', // Corrected path
-                  label: 'Logout',
-                  onTap: () => _logout(context),
-                  itemWidth: itemWidth,
+                const SizedBox(height: 9),
+                Text(
+                  'Your workspace for managing orders and appointments.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            width: 66,
+            height: 66,
+            decoration: BoxDecoration(
+              color: champagne.withValues(alpha: 0.13),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: champagne.withValues(alpha: 0.65)),
+            ),
+            child: const Icon(
+              Icons.content_cut_rounded,
+              color: champagne,
+              size: 34,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // Your _buildDashboardItem helper function remains the same
-  Widget _buildDashboardItem(
-    BuildContext context, {
-    required String imagePath,
-    required String label,
-    required VoidCallback onTap,
-    required double itemWidth,
-  }) {
-    double responsiveIconSize = itemWidth * 0.5;
-    if (responsiveIconSize > 90) {
-      responsiveIconSize = 90;
-    }
-    if (responsiveIconSize < 60) {
-      responsiveIconSize = 60;
-    }
+  // --------------------------------------------------
+  // DASHBOARD CARDS
+  // --------------------------------------------------
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.cyan,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Image.asset(
-              imagePath,
-              width: responsiveIconSize,
-              height: responsiveIconSize,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(height: 8),
-            Flexible(
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+  Widget _buildDashboardItem({
+    required double width,
+    required String imagePath,
+    required IconData icon,
+    required String label,
+    required String subtitle,
+    required VoidCallback onTap,
+    bool isLogout = false,
+  }) {
+    final accent = isLogout ? const Color(0xFFB42318) : champagne;
+
+    return SizedBox(
+      width: width,
+      height: 190,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color:
+                    isLogout
+                        ? const Color(0xFFE8C9C5)
+                        : const Color(0xFFEAE4D8),
               ),
             ),
-          ],
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color:
+                        isLogout
+                            ? const Color(0xFFFEF3F2)
+                            : const Color(0xFFF7F2E8),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(13),
+                    child: Image.asset(
+                      imagePath,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Icon(icon, color: accent, size: 38);
+                      },
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 13),
+
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: midnight,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 5),
+
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+
+  // --------------------------------------------------
+  // DRAWER
+  // --------------------------------------------------
+
+  Widget _buildDrawer() {
+    return Drawer(
+      backgroundColor: ivory,
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(22, 60, 22, 28),
+            decoration: const BoxDecoration(
+              color: midnight,
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(25),
+                bottomRight: Radius.circular(25),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: champagne.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(color: champagne),
+                  ),
+                  child: const Icon(
+                    Icons.content_cut_rounded,
+                    color: champagne,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'SMART TAILORING',
+                  style: TextStyle(
+                    color: champagne,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  'Tailor Workspace',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          _drawerItem(
+            icon: Icons.home_outlined,
+            title: 'Home',
+            onTap: () => Navigator.pop(context),
+          ),
+
+          _drawerItem(
+            icon: Icons.shopping_bag_outlined,
+            title: 'Incoming Orders',
+            onTap: () => _openScreen(IncomingOrdersScreen()),
+          ),
+
+          _drawerItem(
+            icon: Icons.task_alt_rounded,
+            title: 'Completed Orders',
+            onTap: () => _openScreen(CompletedOrdersScreen()),
+          ),
+
+          _drawerItem(
+            icon: Icons.calendar_month_outlined,
+            title: 'Appointments',
+            onTap: () => _openScreen(AppointmentsScreen()),
+          ),
+
+          _drawerItem(
+            icon: Icons.person_outline_rounded,
+            title: 'Profile',
+            onTap: () => _openScreen(ProfileScreen()),
+          ),
+
+          const Spacer(),
+
+          const Divider(color: Color(0xFFEAE4D8), indent: 18, endIndent: 18),
+
+          _drawerItem(
+            icon: Icons.logout_rounded,
+            title: 'Logout',
+            iconColor: const Color(0xFFB42318),
+            onTap: _logout,
+          ),
+
+          const SizedBox(height: 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawerItem({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+    Color iconColor = olive,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+      leading: Icon(icon, color: iconColor, size: 23),
+      title: Text(
+        title,
+        style: const TextStyle(
+          color: midnight,
+          fontWeight: FontWeight.w600,
+          fontSize: 14,
+        ),
+      ),
+      onTap: onTap,
+    );
+  }
+
+  // --------------------------------------------------
+  // FOOTER
+  // --------------------------------------------------
+
+  Widget _buildFooter() {
+    return Center(
+      child: Column(
+        children: [
+          Container(width: 45, height: 2, color: champagne),
+          const SizedBox(height: 12),
+          const Text(
+            'SMART TAILORING',
+            style: TextStyle(
+              color: muted,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 2,
+            ),
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'Professional Tailor Workspace',
+            style: TextStyle(color: muted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // DISPOSE
+  // --------------------------------------------------
 
   @override
   void dispose() {
-    _orderSubscription
-        ?.cancel(); // Cancel the Firestore subscription when widget is disposed
-    audioPlayer?.dispose(); // Dispose audio player
+    _orderSubscription?.cancel();
+    audioPlayer?.dispose();
     super.dispose();
   }
 }

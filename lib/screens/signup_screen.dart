@@ -13,63 +13,63 @@ class SignupScreen extends StatefulWidget {
 }
 
 class _SignupScreenState extends State<SignupScreen> {
+  // Luxury theme colors
+  static const Color midnight = Color(0xFF111827);
+  static const Color gold = Color(0xFFC6A56B);
+  static const Color ivory = Color(0xFFF5F1E8);
+  static const Color olive = Color(0xFF26352F);
+  static const Color muted = Color(0xFF9CA3AF);
+
   final TextEditingController nameController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
+
+  final _formKey = GlobalKey<FormState>();
+
   String userType = 'Customer';
   bool isLoading = false;
+  bool obscurePassword = true;
 
-  // Define a validator using the form_validator package
-  // Enhanced email validation:
-  // 1. Basic email format check
-  // 2. Custom check for common email domains by explicitly checking the domain part
   final _emailValidator =
-      ValidationBuilder()
-          .email() // Ensures a basic email format (e.g., contains @ and a dot in domain)
-          .add((value) {
-            // Custom validation function to check the domain part
-            if (value == null || value.isEmpty) {
-              return null; // Let the .email() validator handle initial emptiness or null.
-            }
+      ValidationBuilder().email().add((value) {
+        if (value == null || value.isEmpty) return null;
 
-            final parts = value.split('@');
-            if (parts.length != 2) {
-              return 'Invalid email format.'; // Should ideally be caught by .email()
-            }
+        final parts = value.split('@');
 
-            final domain =
-                parts[1]
-                    .toLowerCase(); // Extract the domain and convert to lowercase
+        if (parts.length != 2) {
+          return 'Invalid email format.';
+        }
 
-            // Define a set of allowed common email domains
-            const allowedDomains = {
-              'gmail.com',
-              'yahoo.com',
-              'outlook.com',
-              'hotmail.com',
-              'aol.com',
-              'protonmail.com',
-              'icloud.com',
-              'zoho.com',
-              'yandex.com',
-              'mail.com',
-              'live.com',
-              'bing.com',
-              // Add other common domains if needed, e.g., 'yourcompany.com'
-            };
+        final domain = parts[1].toLowerCase();
 
-            if (!allowedDomains.contains(domain)) {
-              return 'Please enter a valid email from a common provider (e.g., gmail.com, yahoo.com).';
-            }
-            return null; // Return null if validation passes
-          })
-          .build();
+        const allowedDomains = {
+          'gmail.com',
+          'yahoo.com',
+          'outlook.com',
+          'hotmail.com',
+          'aol.com',
+          'protonmail.com',
+          'icloud.com',
+          'zoho.com',
+          'yandex.com',
+          'mail.com',
+          'live.com',
+          'bing.com',
+        };
+
+        if (!allowedDomains.contains(domain)) {
+          return 'Please use a valid email provider.';
+        }
+
+        return null;
+      }).build();
 
   @override
   void initState() {
     super.initState();
-    // Ensure the user is signed out when they land on the signup screen
+
     FirebaseAuth.instance.signOut();
+
     if (!kIsWeb) {
       GoogleSignIn().signOut();
     }
@@ -83,77 +83,74 @@ class _SignupScreenState extends State<SignupScreen> {
     super.dispose();
   }
 
-  void signUp() async {
+  // EMAIL SIGNUP
+  Future<void> signUp() async {
+    FocusScope.of(context).unfocus();
+
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
     final name = nameController.text.trim();
     final email = emailController.text.trim();
     final password = passwordController.text;
 
-    if (name.isEmpty || email.isEmpty || password.isEmpty) {
-      _showError("Please fill in all fields.");
-      return;
-    }
-
-    // Use the package's validator for basic format validation AND common domain check
-    final emailError = _emailValidator(email);
-    if (emailError != null) {
-      _showError(emailError); // The package now provides the custom message
-      return;
-    }
-
     setState(() => isLoading = true);
 
     try {
-      UserCredential userCredential = await FirebaseAuth.instance
+      final userCredential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(email: email, password: password);
 
-      User? user = userCredential.user;
-      if (user != null) {
-        // Send email verification to the user
-        await user.sendEmailVerification();
+      final User? user = userCredential.user;
 
-        await user.updateDisplayName('$name - $userType');
-
-        // Store user data in Firestore
-        await FirebaseFirestore.instance
-            .collection('${userType.toLowerCase()}s')
-            .doc(user.uid)
-            .set({
-              'uid': user.uid,
-              'name': name,
-              'email': email,
-              'userType': userType,
-              'createdAt': Timestamp.now(),
-              'emailVerified': user.emailVerified, // Will be false initially
-            });
-
-        // Verify hone se pehle user ko logged-in na rehne dein
-        // (warna web pe page refresh karne par seedha dashboard khul sakta hai)
-        await FirebaseAuth.instance.signOut();
-
-        // Inform the user to check their email, phir login screen pe bhejein
-        _showSuccess(
-          "A verification link has been sent to $email. Please verify your email to continue.",
-          onDismiss: () {
-            if (!mounted) return;
-            Navigator.pushReplacementNamed(context, '/login');
-          },
-        );
-      } else {
-        _showError("Signup failed. User not created.");
+      if (user == null) {
+        _showError('Signup failed. User not created.');
+        return;
       }
+
+      await user.sendEmailVerification();
+
+      await user.updateDisplayName('$name - $userType');
+
+      await FirebaseFirestore.instance
+          .collection('${userType.toLowerCase()}s')
+          .doc(user.uid)
+          .set({
+            'uid': user.uid,
+            'name': name,
+            'email': email,
+            'userType': userType,
+            'createdAt': Timestamp.now(),
+            'emailVerified': user.emailVerified,
+          });
+
+      // Sign out until email is verified
+      await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
+
+      _showSuccess(
+        'A verification link has been sent to $email. '
+        'Please verify your email to continue.',
+        onDismiss: () {
+          if (!mounted) return;
+          Navigator.pushReplacementNamed(context, '/login');
+        },
+      );
     } on FirebaseAuthException catch (e) {
-      String errorMessage = "Signup failed. Please try again.";
+      String message = 'Signup failed. Please try again.';
+
       if (e.code == 'weak-password') {
-        errorMessage = 'The password provided is too weak.';
+        message = 'The password provided is too weak.';
       } else if (e.code == 'email-already-in-use') {
-        errorMessage = 'The account already exists for that email.';
+        message = 'An account already exists with this email.';
       } else if (e.code == 'invalid-email') {
-        errorMessage =
-            'The email address is not valid.'; // This often means Firebase's internal format check failed.
+        message = 'The email address is not valid.';
       }
-      _showError(errorMessage);
+
+      _showError(message);
     } catch (e) {
-      _showError("Signup failed due to an unexpected error. Please try again.");
+      _showError('Signup failed due to an unexpected error. Please try again.');
     } finally {
       if (mounted) {
         setState(() => isLoading = false);
@@ -161,23 +158,24 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
+  // GOOGLE SIGNUP
   Future<void> signUpWithGoogle() async {
+    if (isLoading) return;
+
     setState(() => isLoading = true);
 
     try {
       UserCredential userCredential;
 
       if (kIsWeb) {
-        // ---------- WEB: Firebase ka popup ----------
         final provider = GoogleAuthProvider();
         provider.setCustomParameters({'prompt': 'select_account'});
+
         userCredential = await FirebaseAuth.instance.signInWithPopup(provider);
       } else {
-        // ---------- ANDROID / iOS: purana tareeqa ----------
         final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-        if (googleUser == null) {
-          return; // user ne cancel kar diya (finally mein loading band ho jayegi)
-        }
+
+        if (googleUser == null) return;
 
         final GoogleSignInAuthentication googleAuth =
             await googleUser.authentication;
@@ -195,18 +193,18 @@ class _SignupScreenState extends State<SignupScreen> {
       final User? user = userCredential.user;
 
       if (user == null) {
-        _showError("Google sign up failed. User not created.");
+        _showError('Google signup failed. User not created.');
         return;
       }
 
       final uid = user.uid;
 
-      // Dono collections check karein (customers aur tailors)
       final customerDoc =
           await FirebaseFirestore.instance
               .collection('customers')
               .doc(uid)
               .get();
+
       final tailorDoc =
           await FirebaseFirestore.instance.collection('tailors').doc(uid).get();
 
@@ -215,67 +213,61 @@ class _SignupScreenState extends State<SignupScreen> {
 
         if (existingUserType == userType) {
           _showError(
-            "You already have an account as a $userType with this Google account. Please login instead.",
+            'You already have an account as a $userType. Please login instead.',
           );
         } else {
           _showError(
-            "You already have an account as a $existingUserType with this Google account. Please login or use a different Google account.",
+            'You already have an account as a $existingUserType. '
+            'Please login or use a different Google account.',
           );
         }
 
-        await FirebaseAuth.instance
-            .signOut(); // Sign out the current Google user
+        await FirebaseAuth.instance.signOut();
+
         if (!kIsWeb) {
-          await GoogleSignIn().signOut(); // Sign out from Google
+          await GoogleSignIn().signOut();
         }
+
         return;
       }
 
-      // New Google sign-up: Firestore mein record banayein
       final userCollection = FirebaseFirestore.instance.collection(
         '${userType.toLowerCase()}s',
       );
 
+      final displayName = user.displayName ?? nameController.text.trim();
+
       await userCollection.doc(uid).set({
         'uid': uid,
-        'name': user.displayName ?? nameController.text.trim(),
+        'name': displayName,
         'email': user.email,
         'userType': userType,
         'createdAt': Timestamp.now(),
-        'emailVerified':
-            user.emailVerified, // Google emails are generally pre-verified
+        'emailVerified': user.emailVerified,
       });
 
-      String displayNameToSet = user.displayName ?? nameController.text.trim();
-      if (displayNameToSet.isNotEmpty) {
-        await user.updateDisplayName('$displayNameToSet - $userType');
-      } else {
-        await user.updateDisplayName('User - $userType');
-      }
+      final nameToSet = displayName.isNotEmpty ? displayName : 'User';
 
-      _navigateToDashboard(); // Google users can go directly to dashboard
+      await user.updateDisplayName('$nameToSet - $userType');
+
+      _navigateToDashboard();
     } on FirebaseAuthException catch (e) {
-      // Web pe user popup band kar de to error dikhane ki zaroorat nahi
       if (e.code == 'popup-closed-by-user' ||
           e.code == 'cancelled-popup-request') {
         return;
       }
 
       if (e.code == 'account-exists-with-different-credential') {
-        _showError("This email is already in use with another sign-in method.");
+        _showError('This email is already in use with another sign-in method.');
       } else if (e.code == 'popup-blocked') {
-        _showError(
-          "Popup was blocked by your browser. Please allow popups and try again.",
-        );
+        _showError('Popup was blocked. Please allow popups and try again.');
       } else if (e.code == 'unauthorized-domain') {
-        _showError(
-          "This website domain is not authorized in Firebase. Please contact support.",
-        );
+        _showError('This website domain is not authorized in Firebase.');
       } else {
-        _showError("Google sign up failed: ${e.message}. Please try again.");
+        _showError('Google signup failed: ${e.message}');
       }
     } catch (e) {
-      _showError("Google sign up failed. Please try again.");
+      _showError('Google signup failed. Please try again.');
     } finally {
       if (mounted) {
         setState(() => isLoading = false);
@@ -285,248 +277,633 @@ class _SignupScreenState extends State<SignupScreen> {
 
   void _navigateToDashboard() {
     if (!mounted) return;
+
     final route =
         userType == 'Customer' ? '/customer_dashboard' : '/tailor_dashboard';
+
     Navigator.pushReplacementNamed(context, route);
   }
 
-  // Generic error dialog
   void _showError(String message) {
     if (!mounted) return;
+
     showDialog(
       context: context,
       builder:
-          (_) => AlertDialog(
+          (dialogContext) => AlertDialog(
+            backgroundColor: ivory,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
-            title: const Text('Error'),
-            content: Text(message),
+            title: const Text(
+              'Something went wrong',
+              style: TextStyle(color: midnight, fontWeight: FontWeight.bold),
+            ),
+            content: Text(message, style: const TextStyle(color: midnight)),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('OK'),
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text(
+                  'OK',
+                  style: TextStyle(color: olive, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
     );
   }
 
-  // Success dialog (OK dabane ke baad onDismiss chalta hai)
   void _showSuccess(String message, {VoidCallback? onDismiss}) {
     if (!mounted) return;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder:
-          (_) => AlertDialog(
+          (dialogContext) => AlertDialog(
+            backgroundColor: ivory,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
-            title: const Text('Success'),
-            content: Text(message),
+            title: const Row(
+              children: [
+                Icon(Icons.check_circle, color: olive),
+                SizedBox(width: 10),
+                Text(
+                  'Account Created',
+                  style: TextStyle(
+                    color: midnight,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            content: Text(message, style: const TextStyle(color: midnight)),
             actions: [
               TextButton(
                 onPressed: () {
-                  Navigator.pop(context);
+                  Navigator.pop(dialogContext);
                   onDismiss?.call();
                 },
-                child: const Text('OK'),
+                child: const Text(
+                  'CONTINUE',
+                  style: TextStyle(color: olive, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
     );
   }
 
-  InputDecoration inputDecoration(String label, IconData icon) {
-    return InputDecoration(
-      prefixIcon: Icon(icon),
-      hintText: label,
-      filled: false,
-      contentPadding: const EdgeInsets.symmetric(vertical: 12.0),
-      border: InputBorder.none,
+  // INPUT FIELD
+  Widget _buildInput({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required IconData icon,
+    required String? Function(String?) validator,
+    TextInputType keyboardType = TextInputType.text,
+    TextInputAction action = TextInputAction.next,
+    bool isPassword = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            color: midnight,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 9),
+        TextFormField(
+          controller: controller,
+          keyboardType: keyboardType,
+          textInputAction: action,
+          obscureText: isPassword && obscurePassword,
+          validator: validator,
+          style: const TextStyle(color: midnight, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: const TextStyle(color: muted, fontSize: 13),
+            prefixIcon: Icon(icon, color: gold, size: 20),
+            suffixIcon:
+                isPassword
+                    ? IconButton(
+                      onPressed: () {
+                        setState(() {
+                          obscurePassword = !obscurePassword;
+                        });
+                      },
+                      icon: Icon(
+                        obscurePassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        color: muted,
+                        size: 20,
+                      ),
+                    )
+                    : null,
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 17,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE5E0D5)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFE5E0D5)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: gold, width: 1.5),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Colors.redAccent),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
+  // CUSTOMER / TAILOR SELECTOR
+  Widget _buildRoleSelector() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'I WANT TO JOIN AS',
+          style: TextStyle(
+            color: midnight,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+            letterSpacing: 1.2,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _roleCard(
+                title: 'Customer',
+                subtitle: 'Find a tailor',
+                icon: Icons.person_outline_rounded,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _roleCard(
+                title: 'Tailor',
+                subtitle: 'Offer services',
+                icon: Icons.content_cut_rounded,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _roleCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+  }) {
+    final selected = userType == title;
+
+    return InkWell(
+      onTap:
+          isLoading
+              ? null
+              : () {
+                setState(() => userType = title);
+              },
+      borderRadius: BorderRadius.circular(15),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? olive : Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: selected ? gold : const Color(0xFFE5E0D5),
+            width: selected ? 1.6 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: selected ? gold : muted, size: 27),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: TextStyle(
+                color: selected ? ivory : midnight,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: selected ? ivory.withOpacity(0.7) : muted,
+                fontSize: 11,
+              ),
+            ),
+            if (selected) ...[
+              const SizedBox(height: 8),
+              const Icon(Icons.check_circle, color: gold, size: 17),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // MAIN UI
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: midnight,
       body: Stack(
         children: [
-          Container(
-            color: Colors.cyan,
-            padding: const EdgeInsets.symmetric(horizontal: 30),
-            child: Center(
-              child: SingleChildScrollView(
-                // Web pe form zyada chauda na ho, is liye width limit
+          // Full page scroll
+          Positioned.fill(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 25),
+              child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
+                  constraints: const BoxConstraints(maxWidth: 480),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Image.asset('assets/icons/scissorrr.png', height: 100),
-                      const SizedBox(height: 20),
-                      const Text(
-                        "Sign Up",
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
+                      const SizedBox(height: 15),
+
+                      // HEADER
+                      Column(
+                        children: [
+                          Container(
+                            height: 76,
+                            width: 76,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: gold.withOpacity(0.12),
+                              border: Border.all(
+                                color: gold.withOpacity(0.6),
+                                width: 1.3,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.content_cut_rounded,
+                              color: gold,
+                              size: 36,
+                            ),
+                          ),
+                          const SizedBox(height: 17),
+                          const Text(
+                            'SMART TAILORING',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: ivory,
+                              fontSize: 23,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2.5,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'CREATE YOUR ACCOUNT',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: gold,
+                              fontSize: 11,
+                              letterSpacing: 2,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Your perfect style journey starts here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: ivory.withOpacity(0.65),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
+
                       const SizedBox(height: 30),
+
+                      // SIGNUP CARD
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.all(24),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(30),
+                          color: ivory,
+                          borderRadius: BorderRadius.circular(25),
+                          border: Border.all(
+                            color: gold.withOpacity(0.45),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.2),
+                              blurRadius: 25,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
                         ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: userType,
-                            isExpanded: true,
-                            icon: const Icon(Icons.arrow_drop_down),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'Customer',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.person),
-                                    SizedBox(width: 10),
-                                    Text('Customer'),
-                                  ],
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text(
+                                'Create Account',
+                                style: TextStyle(
+                                  color: midnight,
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.w900,
                                 ),
                               ),
-                              DropdownMenuItem(
-                                value: 'Tailor',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.cut),
-                                    SizedBox(width: 10),
-                                    Text('Tailor'),
-                                  ],
+                              const SizedBox(height: 7),
+                              const Text(
+                                'Enter your details to get started.',
+                                style: TextStyle(color: muted, fontSize: 13),
+                              ),
+
+                              const SizedBox(height: 25),
+
+                              _buildRoleSelector(),
+
+                              const SizedBox(height: 24),
+
+                              _buildInput(
+                                controller: nameController,
+                                label: 'FULL NAME',
+                                hint: 'Enter your full name',
+                                icon: Icons.person_outline,
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Please enter your name.';
+                                  }
+                                  return null;
+                                },
+                              ),
+
+                              const SizedBox(height: 19),
+
+                              _buildInput(
+                                controller: emailController,
+                                label: 'EMAIL ADDRESS',
+                                hint: 'example@gmail.com',
+                                icon: Icons.email_outlined,
+                                keyboardType: TextInputType.emailAddress,
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Please enter your email.';
+                                  }
+                                  return _emailValidator(value.trim());
+                                },
+                              ),
+
+                              const SizedBox(height: 19),
+
+                              _buildInput(
+                                controller: passwordController,
+                                label: 'PASSWORD',
+                                hint: 'Create a secure password',
+                                icon: Icons.lock_outline,
+                                isPassword: true,
+                                action: TextInputAction.done,
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return 'Please enter a password.';
+                                  }
+                                  if (value.length < 6) {
+                                    return 'Password must be at least 6 characters.';
+                                  }
+                                  return null;
+                                },
+                              ),
+
+                              const SizedBox(height: 25),
+
+                              // EMAIL SIGNUP BUTTON
+                              SizedBox(
+                                height: 54,
+                                child: ElevatedButton(
+                                  onPressed: isLoading ? null : signUp,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: olive,
+                                    foregroundColor: ivory,
+                                    disabledBackgroundColor: olive.withOpacity(
+                                      0.5,
+                                    ),
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.person_add_alt_1,
+                                        size: 19,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        'CREATE $userType ACCOUNT',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          letterSpacing: 1,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                              ),
+
+                              const SizedBox(height: 20),
+
+                              // DIVIDER
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Divider(
+                                      color: muted.withOpacity(0.4),
+                                    ),
+                                  ),
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    child: Text(
+                                      'OR CONTINUE WITH',
+                                      style: TextStyle(
+                                        color: muted,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 1,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Divider(
+                                      color: muted.withOpacity(0.4),
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 18),
+
+                              // GOOGLE SIGNUP
+                              SizedBox(
+                                height: 52,
+                                child: OutlinedButton(
+                                  onPressed:
+                                      isLoading ? null : signUpWithGoogle,
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: midnight,
+                                    side: const BorderSide(
+                                      color: Color(0xFFE5E0D5),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Image.asset(
+                                        'assets/icons/google.png',
+                                        height: 21,
+                                        width: 21,
+                                        errorBuilder: (context, error, stack) {
+                                          return const Icon(
+                                            Icons.g_mobiledata,
+                                            size: 27,
+                                            color: Colors.blue,
+                                          );
+                                        },
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Flexible(
+                                        child: Text(
+                                          'Sign up with Google',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: midnight,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+
+                              const SizedBox(height: 23),
+
+                              // LOGIN LINK
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Flexible(
+                                    child: Text(
+                                      'Already have an account?',
+                                      style: TextStyle(
+                                        color: muted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed:
+                                        isLoading
+                                            ? null
+                                            : () {
+                                              Navigator.pushReplacementNamed(
+                                                context,
+                                                '/login',
+                                              );
+                                            },
+                                    child: const Text(
+                                      'Login',
+                                      style: TextStyle(
+                                        color: olive,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => userType = value);
-                              }
-                            },
                           ),
                         ),
                       ),
+
+                      const SizedBox(height: 25),
+
+                      // FOOTER
+                      Text(
+                        'SMART TAILORING  •  STYLE WITH CONFIDENCE',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: ivory.withOpacity(0.45),
+                          fontSize: 9,
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+
                       const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: TextField(
-                          controller: nameController,
-                          decoration: inputDecoration('Name', Icons.person),
-                          textInputAction: TextInputAction.next,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: TextField(
-                          controller: emailController,
-                          decoration: inputDecoration('Email', Icons.email),
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: TextField(
-                          controller: passwordController,
-                          obscureText: true,
-                          decoration: inputDecoration('Password', Icons.lock),
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => isLoading ? null : signUp(),
-                        ),
-                      ),
-                      const SizedBox(height: 30),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.blue,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30),
-                            ),
-                          ),
-                          onPressed: isLoading ? null : signUp,
-                          child: Text(
-                            "Sign Up as $userType",
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 15),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 55,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30),
-                            ),
-                          ),
-                          onPressed: isLoading ? null : signUpWithGoogle,
-                          icon: Image.asset(
-                            'assets/icons/google.png',
-                            height: 25,
-                          ),
-                          label: Text(
-                            "Sign Up with Google as $userType",
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Colors.black87,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 15),
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pushReplacementNamed(context, '/login');
-                        },
-                        child: const Text(
-                          "Already have an account? Login",
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
                     ],
                   ),
                 ),
               ),
             ),
           ),
+
+          // LOADING OVERLAY
           if (isLoading)
-            Container(
-              color: Colors.black.withOpacity(0.5),
-              child: const Center(
-                child: CircularProgressIndicator(color: Colors.white),
+            Positioned.fill(
+              child: Container(
+                color: Colors.black.withOpacity(0.55),
+                child: const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: gold, strokeWidth: 3),
+                      SizedBox(height: 18),
+                      Text(
+                        'PLEASE WAIT...',
+                        style: TextStyle(
+                          color: ivory,
+                          fontSize: 12,
+                          letterSpacing: 2,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
         ],
