@@ -1,16 +1,57 @@
-# smart_tailoring_app
+# Smart Tailoring App 👔
 
-A new Flutter project.
+**A Cross-Platform Digital Tailoring Management Application**
 
-## Getting Started
+Developed at **International Islamic University, Islamabad**
 
-This project is a starting point for a Flutter application.
+Smart Tailoring App is a Flutter-based mobile application designed to digitize everyday tailoring operations. It provides a centralized platform for managing customer measurements, maintaining customer records, previewing garments in 3D, and booking tailoring appointments.
 
-A few resources to get you started if this is your first Flutter project:
+## ✨ Key Features
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+### 1. Customer Measurement Management
+- Digitally capture and store customer measurements.
+- Keep measurement information organized for future use.
+- Access customer measurements whenever required.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 2. Digital Customer Records
+- Maintain organized customer profiles.
+- Store customer information in one centralized system.
+- Retrieve customer details conveniently.
+
+### 3. Interactive 3D Garment Preview
+- Integrated 3D garment modeling.
+- Interactive 360-degree garment viewing.
+- Explore garment appearance from different angles.
+
+### 4. Appointment Booking
+- In-app tailoring appointment booking.
+- Allow customers to schedule visits directly through the application.
+- Simplify appointment management.
+
+### 5. Cross-Platform Development
+- Built using Flutter and Dart.
+- Single codebase for cross-platform development.
+- Developed using Android Studio and Visual Studio Code.
+
+## 🛠️ Technologies Used
+
+- **Framework:** Flutter
+- **Programming Language:** Dart
+- **Development Tools:** Android Studio, Visual Studio Code
+- **3D Integration:** 3D Garment Modeling
+
+## 🎯 Project Objective
+
+The primary objective of this project is to modernize traditional tailoring workflows by replacing manual measurement records and appointment scheduling with a convenient digital application.
+
+## 🚀 Demo
+
+**Live Demo:** [https://smart-tailoring09.netlify.app/]
+
+## 👨‍💻 Developer
+Muhammad Uqba Bin Amer 
+International Islamic University, Islamabad
+
+---
+
+*Developed as an academic project to demonstrate cross-platform mobile application development and interactive 3D integration.*
